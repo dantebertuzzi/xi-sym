@@ -1,0 +1,500 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,longtable}
+\usepackage{graphicx}
+\usepackage{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}[proposition]{Lemma}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\newcommand{\xs}{\xi^{\mathrm{sym}}_n}
+\DeclareMathOperator{\Var}{Var}
+\DeclareMathOperator{\Cov}{Cov}
+\DeclareMathOperator{\Corr}{Corr}
+
+\title{Exact small-sample null distribution of the symmetrized\\ Chatterjee correlation coefficient}
+\author{Dante Bertuzzi\\[2pt]
+  \small Independent researcher\\
+  \small ORCID: \href{https://orcid.org/0009-0007-5223-2814}{0009-0007-5223-2814}\\
+  \small \href{mailto:dantesbertuzzi@gmail.com}{\texttt{dantesbertuzzi@gmail.com}}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The symmetrized Chatterjee coefficient $\xs=\max\{\xi_n(X,Y),\xi_n(Y,X)\}$ is a
+distribution-free statistic for testing independence against arbitrary, not necessarily
+monotone, alternatives. Its small-sample inference relies on approximations: an asymptotic
+law, a finite-sample skew-normal approximation due to Zhang, or Monte Carlo permutation. We compute
+the exact null distribution. Under independence, $\xs$ is a function of
+$M(\pi)=\min\{S(\pi),S(\pi^{-1})\}$, where $\pi$ is a uniform random permutation and
+$S(\pi)=\sum_i|\pi(i+1)-\pi(i)|$. We obtain the full joint law of $(S(\pi),S(\pi^{-1}))$ for
+$n\le 15$ by enumeration. For $16\le n\le 19$ we obtain the exact lower tail of $M$ through a new
+dynamic program that rests on a cut identity and two pruning bounds and runs in
+$O(2^n n^2)$ time per live state. The symmetry of the joint law, the reduction used by the
+algorithm, the bound $M\ge n-1$, the identity $E[S]=(n^2-1)/3$ and the exact law for $3\le n\le 7$
+are machine-checked in Lean~4. Measured against the exact law, the asymptotic test is markedly
+conservative for $10\le n\le 19$, with actual size 2.1--3.5\% at nominal 5\%. Zhang's test
+exceeds the nominal level in 18 of the $(n,\alpha)$ settings examined, reaching 5.6\% at nominal
+5\% for $n\ge5$. A
+continuity correction reduces its tail error to at most $0.0024$ for $n\ge12$ and removes all
+but one marginal exceedance. We give exact critical values and a Julia package that returns exact
+p-values.
+\end{abstract}
+
+\noindent\textbf{Keywords:} Chatterjee's correlation; independence test; exact distribution;
+permutation statistics; rank tests; formal verification.
+
+% =====================================================================
+\section{Introduction}
+
+Chatterjee's rank correlation coefficient \citep{chatterjee2021} has quickly become a standard
+tool for detecting dependence. With no ties, sort the pairs $(X_i,Y_i)$ by $X$ and let $r_i$ be
+the rank of the $Y$ value in position $i$. Then
+\begin{equation}\label{eq:xi}
+  \xi_n(X,Y)=1-\frac{3\sum_{i=1}^{n-1}|r_{i+1}-r_i|}{n^2-1}.
+\end{equation}
+The coefficient is distribution-free under independence and computable in $O(n\log n)$ time. It
+converges to a population measure \citep{dette2013} that is $0$ exactly under independence and $1$
+exactly when $Y$ is a measurable function of $X$. The price of the last property is asymmetry:
+$\xi_n(X,Y)$ measures how well $Y$ is predicted by $X$ and may be near zero when the dependence
+runs only the other way. When the question is simply whether the variables are dependent, the
+natural statistic is the symmetrized coefficient
+\[
+  \xs=\max\{\xi_n(X,Y),\ \xi_n(Y,X)\},
+\]
+proposed by \citet{chatterjee2021} and studied by \citet{zhang2023sym}.
+
+Inference for $\xs$ currently relies on approximations. Under independence,
+$\sqrt n\,\xi_n(X,Y)$ and $\sqrt n\,\xi_n(Y,X)$ are asymptotically independent $N(0,2/5)$
+\citep[Theorem~1]{zhang2023sym}, so $\sqrt n\,\xs$ is asymptotically skew-normal. For small
+samples, \citet{zhang2023sym} keeps the skew-normal form but replaces the asymptotic variance and
+shape by exact finite-sample values. He evaluated the result against ``exact'' p-values
+approximated by 5{,}000 random permutations. Software follows the same two routes. The R package
+XICOR \citep{xicor} and SciPy's \texttt{chatterjeexi} \citep{scipy} return asymptotic p-values by
+default, or permutation p-values from random permutations. SciPy enumerates all permutations only
+when $n!$ does not exceed the number of resamples, i.e.\ for very small $n$. Both \citet{zhang2023sym} and \citet{zhang2023spearman} observe that asymptotic
+p-values are biased at small $n$ and recommend permutation tests below $n\approx 30$. The latter
+also suggests Edgeworth, Cornish--Fisher or saddlepoint corrections.
+
+What is missing is the exact null distribution itself. Classical rank statistics have long had
+exact small-sample tables; for instance, \citet{franklin1988} tabulated Spearman's footrule for
+$11\le n\le 18$. We found no exact tables for $\xs$, nor for the joint law of the two
+directions. We searched arXiv, journal databases, the documentation of XICOR and SciPy, and the
+OEIS in December 2026; the OEIS contains only the unilateral law of
+$\sum_i|r_{i+1}-r_i|$ \citep{oeisA381612}.
+
+Two features make the problem harder than it looks. First, the null law of $\xs$ is the law of
+$M(\pi)=\min\{S(\pi),S(\pi^{-1})\}$ for a uniform random permutation $\pi$, where
+$S(\pi)=\sum_i|\pi(i+1)-\pi(i)|$. It therefore depends on the joint behaviour of a permutation
+statistic and the same statistic of the inverse permutation, which no standard recursion for $S$
+alone captures. In combinatorics, $S(\pi)$ and $S(\pi^{-1})$ are the additive $x$- and
+$y$-disorders of $\pi$, but only their ranges are known \citep{disorders2021}. Second,
+exhaustive enumeration costs $n!$ and stalls near $n=15$, precisely where the approximations are
+least reliable.
+
+Our contributions are:
+\begin{enumerate}
+  \item \textbf{Exact null law and tables.} We give the full joint law of
+        $(S(\pi),S(\pi^{-1}))$, hence the exact null law of $\xs$, for $n\le15$, and its exact
+        lower tail for $n\le19$. From these we tabulate exact critical values with their
+        effective levels (Section~\ref{sec:results}, Appendix~\ref{app:tables}).
+  \item \textbf{An algorithm beyond enumeration.} We reduce the tail of $M$ to a ``corner'' of
+        the joint law and compute it by a dynamic program over value insertions
+        (Section~\ref{sec:dp}).
+  \item \textbf{Formal verification.} Several facts the method relies on are machine-checked in
+        Lean~4 with Mathlib: Propositions~\ref{prop:sym} and~\ref{prop:corner}, the bounds
+        $S,M\ge n-1$, the value of $E[S]$ and the exact law for small $n$
+        (Section~\ref{sec:lean}). The cut identity, the pruning bounds and the dynamic program
+        are not formalized.
+  \item \textbf{An exact assessment of the approximations in use.} We measure the actual size and
+        tail error of the asymptotic test, Zhang's test, and continuity-corrected versions
+        (Section~\ref{sec:approx}).
+  \item \textbf{Software and data.} A Julia package returns exact p-values where tables exist and
+        the best approximation elsewhere. The new integer sequences are prepared for the OEIS.
+\end{enumerate}
+
+% =====================================================================
+\section{Setup and basic properties}\label{sec:setup}
+
+Let $(X_i,Y_i)_{i=1}^n$ be i.i.d.\ with continuous marginals and let $\pi\in S_n$ be the rank
+permutation of $Y$ once the pairs are sorted by $X$. By \eqref{eq:xi},
+$\xi_n(X,Y)=1-3S(\pi)/(n^2-1)$ and $\xi_n(Y,X)=1-3S(\pi^{-1})/(n^2-1)$, so
+\[
+  \xs=1-\frac{3M(\pi)}{n^2-1},\qquad M(\pi)=\min\{S(\pi),S(\pi^{-1})\}.
+\]
+Under $H_0$ (independence) $\pi$ is uniform on $S_n$. The test rejects for large $\xs$, so the
+exact p-value of an observed $m$ is $P_{H_0}(M\le m)=\#\{\pi:M(\pi)\le m\}/n!$.
+
+\begin{proposition}[Symmetry]\label{prop:sym}
+For all $a,b$, $\#\{\pi:S(\pi)=a,\,S(\pi^{-1})=b\}=\#\{\pi:S(\pi)=b,\,S(\pi^{-1})=a\}$. In
+particular, $S(\pi)$ and $S(\pi^{-1})$ have the same law.
+\end{proposition}
+\begin{proof}
+The bijection $\pi\mapsto\pi^{-1}$ of $S_n$ exchanges the two coordinates.
+\end{proof}
+
+\begin{proposition}[Reduction to a corner]\label{prop:corner}
+For every $s$,
+\begin{equation}\label{eq:corner}
+  \#\{M\le s\}+\#\{S\le s,\ S^{-1}\le s\}=2\,\#\{S\le s\}.
+\end{equation}
+\end{proposition}
+\begin{proof}
+$\{M\le s\}=\{S\le s\}\cup\{S^{-1}\le s\}$. Apply inclusion--exclusion and
+Proposition~\ref{prop:sym}.
+\end{proof}
+
+\begin{proposition}[Moments]\label{prop:moments}
+Under $H_0$, $S(\pi)\ge n-1$ for every $\pi$, and
+\[
+  E[S]=\frac{n^2-1}{3},\qquad
+  \Var[S]=\frac{(n-2)(n+1)(4n-7)}{90},
+\]
+\[
+  \Cov[S(\pi),S(\pi^{-1})]=\frac{(n-1)(n-2)(2n-3)}{9n}.
+\]
+Hence $E[\xi_n]=0$ and $\Corr[S(\pi),S(\pi^{-1})]=10(n-1)(2n-3)/\{n(n+1)(4n-7)\}\sim 5/n$.
+\end{proposition}
+\begin{proof}[Proof sketch]
+The bound holds because each of the $n-1$ jumps is at least $1$. For the mean, the sum
+$\sum_\pi|\pi(j)-\pi(k)|$ does not depend on the pair $j\ne k$, by reindexing
+$\pi\mapsto\pi\sigma$. Summing over all ordered pairs and reindexing by $\pi$ gives
+$n(n-1)\,T=n!\,D$ with $D=\sum_{a,b<n}|a-b|=(n^3-n)/3$, and $E[S]=(n-1)T/n!$. The variance and
+covariance are Lemmas~2 and~1 of \citet{zhang2023sym}, rescaled. Our covariance expression is a
+closed form of Zhang's Lemma~1, which is stated through three auxiliary sums. Both are rational
+functions of $n$ of bounded degree and coincide exactly at every $n=4,\dots,200$, so they are
+identical. All three moment formulas also agree with exhaustive enumeration in exact rational
+arithmetic for $n\le14$.
+\end{proof}
+
+% =====================================================================
+\section{Computing the exact law}\label{sec:methods}
+
+\subsection{Exhaustive enumeration}
+For $n\le15$ we enumerate $S_n$ with Heap's algorithm, one thread per value of $\pi(1)$, and
+accumulate $J_n(s,t)=\#\{\pi:S(\pi)=s,\,S(\pi^{-1})=t\}$. Two run-time checks are applied:
+$\sum J_n=n!$ and $J_n=J_n^\top$ (Proposition~\ref{prop:sym}). On a 16-thread desktop, $n=14$
+takes 3 minutes and $n=15$ takes 45 minutes.
+
+\subsection{A dynamic program for the tail}\label{sec:dp}
+Critical values only require the lower tail of $M$. By \eqref{eq:corner} it suffices to compute
+the univariate law of $S$ and the corner $G(s,s)=\#\{S\le s,\,S^{-1}\le s\}$. We build $\pi$ by
+choosing the position $\mathrm{pos}(v)$ of each value $v=1,\dots,n$ in turn. Let
+$A_c=\{\mathrm{pos}(1),\dots,\mathrm{pos}(c)\}$, and for $A\subseteq\{1,\dots,n\}$ let
+$\partial(A)=\#\{i:\text{exactly one of } i,i+1\in A\}$.
+
+\begin{lemma}[Cut identity]\label{lem:cut}
+$S(\pi)=\sum_{c=1}^{n-1}\partial(A_c)$ and
+$S(\pi^{-1})=\sum_{v=1}^{n-1}|\mathrm{pos}(v+1)-\mathrm{pos}(v)|$.
+\end{lemma}
+\begin{proof}
+$|\pi(i+1)-\pi(i)|$ is the number of thresholds $c\in\{1,\dots,n-1\}$ with
+$\min\{\pi(i),\pi(i+1)\}\le c<\max\{\pi(i),\pi(i+1)\}$, i.e.\ with exactly one of the positions
+$i,i+1$ in $A_c$. Summing over $i$ and exchanging the sums gives the first identity. The second is
+the definition of $S$ applied to $\pi^{-1}=\mathrm{pos}$.
+\end{proof}
+
+After $v$ values are placed, the state is $(A_v,\mathrm{pos}(v),a,b)$. Here $a$ is the partial
+value of $S(\pi)$, namely $\sum_{c\le v}\partial(A_c)$, and $b$ is the partial value of
+$S(\pi^{-1})$. Placing value $v+1$ at a free position $q$ adds $|q-\mathrm{pos}(v)|$ to $b$ and
+$\partial(A_v\cup\{q\})$ to $a$. Counts of states sharing $(A,p,a,b)$ are merged. To compute
+$G(s,t)$ we discard any state that cannot finish within $(s,t)$, using two lower bounds on the
+remaining increments.
+
+\begin{proposition}[Pruning bounds]\label{prop:prune}
+Let $F$ be the set of free positions, with extremes $L\le R$, and let $p$ be the current position.
+\begin{enumerate}
+  \item The remaining increment of $b$ is at least $(R-L)+\min\{|p-L|,|p-R|\}$.
+  \item Write $F$ as maximal runs of sizes $g_1,\dots,g_k$, with weight $w_j=2$ for interior runs
+        and $w_j=1$ for runs touching $1$ or $n$. The remaining increment of $a$ is at least
+        $\min_\sigma\sum_j w_{\sigma(j)}(C_{\sigma(j)}-1)$, where $C_{\sigma(j)}$ is the cumulative
+        size of the first $j$ runs in the order $\sigma$. The minimum is attained by sorting the
+        runs by $g_j/w_j$, as in Smith's rule \citep{smith1956}.
+\end{enumerate}
+\end{proposition}
+\begin{proof}[Proof sketch]
+(1) The remaining positions are visited by a walk on a line that starts at $p$ and covers $[L,R]$.
+(2) A run contributes at least $w_j$ to $\partial(A_c)$ at every step in which it is not yet
+filled, since remnants of an interior run are interior and remnants of an end run have weight at
+least $1$. One position is filled per step, so the run completion times form a single-machine
+schedule. The weighted sum of completion times is minimized by Smith's rule.
+\end{proof}
+
+Reflection $q\mapsto n+1-q$ preserves both statistics, so only canonical sets $A$ are stored.
+Layers are indexed by the colex rank of $A$. Each target set $A'$ is computed by pulling from all
+$A'\setminus\{q\}$, which makes each layer embarrassingly parallel. The worst-case cost is
+$O(2^n n^2)$ times the number of live $(a,b)$ pairs, against $n!$ for enumeration. The DP
+reproduces the full joint law of the enumeration for $n\le12$ and the tail of $M$ up to the 10\%
+quantile for every $n\le15$, bit for bit. Two independent implementations (hash-map and pull)
+agree for $n=14,\dots,17$.
+
+\subsection{Formal verification}\label{sec:lean}
+We formalized the setup in Lean~4 with Mathlib \citep{lean4,mathlib}, defining $S$ and $M$ on
+\texttt{Equiv.Perm (Fin n)}. The development proves:
+\begin{itemize}
+  \item Propositions~\ref{prop:sym} and~\ref{prop:corner};
+  \item the bounds $S(\pi)\ge n-1$ and $M\ge n-1$;
+  \item the identity $3\sum_\pi S(\pi)=n!\,(n^2-1)$, i.e.\ $E[S]=(n^2-1)/3$, for every $n\ge1$;
+  \item the exact law of $M$ for $3\le n\le7$, by kernel evaluation (\texttt{decide}, without
+        \texttt{native\_decide}), together with the fact that the listed counts sum to $n!$,
+        so that no mass lies outside the table.
+\end{itemize}
+Lean states these results as counts over $S_n$; the corresponding probabilities under $H_0$
+follow by dividing by $n!$, since $\pi$ is uniform (Section~\ref{sec:setup}).
+The development contains no \texttt{sorry}; every theorem depends only on Lean's three standard
+axioms. The correctness of the dynamic program is not formalized. It rests on the agreement with
+enumeration reported above.
+
+\subsection{Approximations compared}\label{sec:approx}
+For each $n$ and each tail value $s$ we compare the exact $P(M\le s)$ with four approximations:
+\begin{enumerate}
+  \item \textbf{Asymptotic:} $P(\xs\ge x)\approx1-\Phi\big(x/\sqrt{2/(5n)}\big)^2$, the
+        independent-normal limit used by default in XICOR and SciPy.
+  \item \textbf{Zhang's finite-sample test} \citep[Section~2]{zhang2023sym}:
+        $\sqrt n\,\xs\approx\mathrm{SN}\big(0,V_n,(1-\rho_n)/\sqrt{1-\rho_n^2}\big)$, with
+        $V_n=\Var[\sqrt n\,\xi_n]=n(n-2)(4n-7)/\{10(n+1)(n-1)^2\}$ and $\rho_n$ the exact
+        correlation of Proposition~\ref{prop:moments}. Equivalently, $(S,S^{-1})$ is taken to be
+        bivariate normal with exact moments, and
+        $P(M\le s)\approx2\Phi(z)-\Phi_2(z,z;\rho_n)$ with $z=(s-E S)/\sqrt{\Var S}$. We computed
+        the p-value both ways; the two agree to $7\times10^{-16}$ for all $s$ and $6\le n\le25$.
+        The paper does not state which tail is used; we use the upper tail of $\xs$.
+  \item[3--4.] The same with a continuity correction, replacing $s$ by $s+\tfrac12$.
+\end{enumerate}
+Two metrics are reported:
+\begin{itemize}
+  \item the \emph{actual size} at nominal $\alpha$: the exact $P(M\le s_\alpha)$, where
+        $s_\alpha$ is the largest $s$ whose approximate p-value is at most $\alpha$. It is
+        compared with the largest size attainable by the exact (non-randomized) test;
+  \item the \emph{maximum tail error} $\max_s|p_{\text{approx}}(s)-p_{\text{exact}}(s)|$ over
+        $p_{\text{exact}}\le0.10$.
+\end{itemize}
+As a reference point, the standard error of a Monte Carlo p-value computed from $B$ random
+permutations is $\sqrt{p(1-p)/B}$, which equals $0.0031$ at $p=0.05$ with $B=5000$.
+
+% =====================================================================
+\section{Results}\label{sec:results}
+
+\subsection{Exact critical values}
+Table~\ref{tab:crit} gives exact critical values at the 5\% and 1\% levels.
+Appendix~\ref{app:tables} gives the full table for $4\le n\le19$ and
+$\alpha\in\{0.10,0.05,0.01,0.001\}$. The law is discrete, so the effective level is below
+$\alpha$, sometimes substantially: for instance, $3.7\%$ at $n=10$ and $\alpha=5\%$. No test attains $5\%$ at $n=4$ or $1\%$ at $n\le5$.
+
+\begin{table}[ht]\centering\small
+\caption{Exact critical values: reject $H_0$ when $\xs\ge\xi^*$, equivalently $M\le s^*$.
+``Level'' is the exact size of the test, truncated to four decimals; $\xi^*$ is
+$1-3s^*/(n^2-1)$ truncated down, so that comparing the observed $\xs$ with the printed $\xi^*$
+gives the same decision as $M\le s^*$.}\label{tab:crit}
+\begin{tabular}{rrrrrrr}
+\toprule
+& \multicolumn{3}{c}{$\alpha=0.05$} & \multicolumn{3}{c}{$\alpha=0.01$}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+$n$ & $s^*$ & $\xi^*$ & level & $s^*$ & $\xi^*$ & level\\
+\midrule
+\csname @@input\endcsname tab_crit_rows.tex % gerado por make_tab_crit.jl
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Actual size and tail error of the approximations}
+Figure~\ref{fig:size} and Table~\ref{tab:size} summarize the comparison.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\textwidth]{fig_size.pdf}
+\caption{Actual size of the approximate tests, computed from the exact law, at nominal
+(a)~$5\%$ and (b)~$1\%$, and (c)~maximum tail error over $p_{\text{exact}}\le0.10$ (log scale).
+The black curve in (a) and (b) is the largest size attainable by the exact test; where a coloured
+curve hides it, that method's size coincides with the exact one. The dotted line in (c) is the
+standard error of a 5{,}000-permutation Monte Carlo p-value at $p=0.05$.}\label{fig:size}
+\end{figure}
+
+\begin{table}[ht]\centering\small
+\caption{Actual size of the approximate tests, truncated to four decimals. Bold entries exceed
+the nominal level, judged before truncation: at $n=15$ and $\alpha=0.01$ Zhang's size is
+$0.010091$, printed as $.0100$.}\label{tab:size}
+\begin{tabular}{rrrrr@{\hskip 2em}rrrr}
+\toprule
+& \multicolumn{4}{c}{$\alpha=0.05$} & \multicolumn{4}{c}{$\alpha=0.01$}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+$n$ & exact & asympt. & Zhang & Zhang+cc & exact & asympt. & Zhang & Zhang+cc\\
+\midrule
+\csname @@input\endcsname tab_size_rows.tex % gerado por make_tab_crit.jl
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three findings emerge.
+
+\paragraph{The asymptotic test is markedly conservative.} For $10\le n\le19$ its actual size at
+nominal 5\% is 2.1--3.5\%, against 3.6--4.9\% attainable exactly; at 1\% it is 0.16--0.57\%.
+For $n\le9$ it is smaller still (at most 1.3\% at nominal 5\%). Its maximum
+tail error is still $0.020$ at $n=19$. This quantifies, with exact numbers, the conservativeness
+that \citet{zhang2023sym} reported by simulation.
+
+\paragraph{Zhang's finite-sample test often exceeds the nominal level.} It does so in 18 of the
+$(n,\alpha)$ settings with $4\le n\le19$ and $\alpha\in\{0.10,0.05,0.01\}$. Its size reaches
+10.27--11.86\% at nominal 10\%, 5.04--5.65\% at nominal 5\% (8.33\% at $n=4$), and
+1.009--1.055\% at nominal 1\%. \citet{zhang2023sym} reports a median p-value bias of $0.03$ at $n=10$ relative to
+Monte Carlo p-values. The exact law shows that the error is signed: the test is anti-conservative
+near conventional levels.
+
+\paragraph{A continuity correction removes almost all of the excess.} Across the same settings,
+the corrected test exceeded the nominal level once, at $n=19$ and $\alpha=0.05$, with size
+5.04\%. There the exact $P(M\le88)=0.0504$ lies just above the nominal level, and the
+approximation selects that point. For $n\ge10$ the corrected test reproduces the exact test's
+size in 16 of 20 cases at 5\% and 1\%. Its maximum tail error is 0.0010--0.0024 for $n\ge12$,
+below the Monte Carlo standard error for $B=5000$. The error rises slowly from its minimum at
+$n=14$ (Figure~\ref{fig:size}c).
+
+\begin{proposition}[Power dominance]\label{prop:power}
+For every $n$ and $\alpha$ in our tables, the exact test is at least as powerful as the asymptotic
+test against every alternative.
+\end{proposition}
+\begin{proof}
+Both tests reject when $M\le s$. In every case the exact threshold is at least the asymptotic one,
+so the exact rejection region contains the asymptotic region.
+\end{proof}
+
+\subsection{Computation}
+Table~\ref{tab:time} reports running times on a 16-thread desktop with 14\,GB of RAM.
+The pull DP grows roughly fourfold in time and 2--2.5-fold in memory per unit of $n$. $n=19$ is
+the limit in RAM on this machine.
+
+\begin{table}[ht]\centering\small
+\caption{Running time and peak memory.}\label{tab:time}
+\begin{tabular}{lrrr}
+\toprule
+Method & $n$ & Time & Peak memory\\
+\midrule
+Enumeration (16 threads) & 14 & 182 s & $<0.2$ GB\\
+Enumeration (16 threads) & 15 & 2\,719 s & $<0.2$ GB\\
+Tail DP, pull (16 threads) & 17 & 77 s & 2.9 GB\\
+Tail DP, pull (16 threads) & 18 & 317 s & 7.3 GB\\
+Tail DP, pull (16 threads) & 19 & 1\,176 s & 13.0 GB\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Discussion}\label{sec:discussion}
+
+\subsection{Practical recommendations}
+For testing independence with $\xs$ and continuous data:
+\begin{itemize}
+  \item \textbf{For $n\le19$, use the exact p-value.} It is available instantly from the
+        tables. For $16\le n\le19$ the tables cover the whole region $p\lesssim0.1$ that matters
+        for decisions.
+  \item \textbf{For larger $n$, use Zhang's approximation with a continuity correction}, i.e.\
+        evaluated at $M_{\text{obs}}+\tfrac12$. When the corrected p-value falls within about
+        $0.003$ of $\alpha$, treat the decision as borderline.
+  \item \textbf{Avoid the asymptotic test for small samples.} Its validity is not in question,
+        since it is conservative, but its size of 2--3.5\% at nominal 5\% wastes power that the
+        exact test recovers at no cost (Proposition~\ref{prop:power}).
+  \item \textbf{Monte Carlo permutation p-values} remain valid if computed as $(b+1)/(B+1)$
+        \citep{phipson2010}, but they add simulation noise that the exact and corrected tests
+        avoid.
+\end{itemize}
+Because the law is discrete, no non-randomized test attains exactly $\alpha$. The appendix
+reports effective levels so that users can choose between strict size control and mid-p
+decisions.
+
+\subsection{Why the approximations fail the way they do}
+The asymptotic approximation uses $\Var(\sqrt n\,\xi_n)=2/5$, whereas the exact value is
+$V_n<2/5$, which increases to $2/5$. It also treats the two directions as independent, whereas
+their exact correlation is $\rho_n\approx5/n$ (Proposition~\ref{prop:moments}). Both effects
+inflate the upper tail of the approximating law, so its p-values are too large.
+
+Zhang's approximation corrects both moments but treats the lattice variable $M$ as continuous.
+The tail probability $P(M\le m)$ is a step function. A continuous approximation evaluated at the
+lattice point $m$ systematically falls short of the step, and near conventional levels this pushes
+some rejection regions one step too far. This is the phenomenon that motivates continuity
+corrections for the Wilcoxon, Kendall and binomial tests, and the remedy is the same. Since
+$E[\xi_n]=0$ exactly, neither approximation has a location bias. The residual error of the
+corrected approximation reflects skewness and kurtosis beyond the skew-normal shape. Edgeworth or
+saddlepoint expansions based on exact higher cumulants, as suggested by
+\citet{zhang2023spearman}, could reduce it further.
+
+\subsection{Limitations}
+\begin{itemize}
+  \item \textbf{Ties.} All results assume continuous marginals. With ties the null law depends on
+        the tie pattern and is not covered.
+  \item \textbf{Range.} The DP needs memory exponential in $n$. Streaming layers to disk would
+        reach $n\approx21$ on the same machine. The tail error of the corrected approximation
+        grows slowly with $n$ in our range, from $0.0010$ at $n=14$ to $0.0024$ at $n=19$.
+        Whether it stays below $0.005$ for $20\le n\le30$ is a conjecture that exact rows for
+        $n=20,21$ would test.
+  \item \textbf{Scope of the formal verification.} The correctness of the DP is supported by
+        exhaustive agreement with enumeration and between two implementations, not by a formal
+        proof. The variance and covariance formulas are not formalized.
+  \item \textbf{Power.} Beyond Proposition~\ref{prop:power}, we did not quantify power against
+        specific alternatives.
+  \item \textbf{Other variants.} Related statistics, such as the nearest-neighbour version of
+        \citet{linhan2023} and max-type combinations with Spearman's or Kendall's coefficients
+        \citep{zhang2024ext}, need their own state spaces.
+\end{itemize}
+
+\subsection{Open problems}
+\begin{enumerate}
+  \item Is there a polynomial-time algorithm for
+        $\sum_{\pi\in S_n}x^{S(\pi)}y^{S(\pi^{-1})}$? The univariate law of $S$ admits a fast
+        insertion recursion, but the inverse breaks it.
+  \item What are the corrections to the joint Gaussian limit of $(S,S^{-1})$, and the asymptotics
+        of $P(S(\pi)=S(\pi^{-1}))$? The counts $1,2,6,16,56,208,1044,5632,\dots$ form a new integer
+        sequence.
+  \item Can kernel-checked certificates for the law of $M$ be produced beyond $n=7$, through a
+        verified DP or proof-producing enumeration?
+\end{enumerate}
+
+% =====================================================================
+\section*{Data and code availability}
+The repository \url{https://github.com/dantebertuzzi/xi-sym} contains:
+\begin{itemize}
+  \item the Julia enumeration and DP code;
+  \item the exact tables as plain text, with the full joint laws for $n\le15$;
+  \item the Lean~4 development;
+  \item the \texttt{XiSym.jl} package, whose function \texttt{xisym\_pvalue(x, y)} returns the
+        exact p-value when available and the corrected approximation otherwise, with a flag
+        stating which was used.
+\end{itemize}
+Every number in Tables~\ref{tab:crit}--\ref{tab:size}, Table~\ref{tab:crit-full} and
+Figure~\ref{fig:size} is regenerated from these files by three scripts, run in order:
+\texttt{phase4.jl} computes the exact moments, critical values and the sizes and errors of the
+approximations; \texttt{make\_tab\_crit.jl} writes Tables~\ref{tab:crit}, \ref{tab:size}
+and~\ref{tab:crit-full}, recomputing the critical values independently in exact rational
+arithmetic; and \texttt{make\_figures.jl} draws Figure~\ref{fig:size}.
+
+\section*{Use of AI tools}
+The computer code (Julia), the Lean~4 proofs and a first draft of the text were produced with
+the assistance of an AI system (Claude, Anthropic), under the author's direction. The literature
+search, including the novelty check, was also AI-assisted. Results were checked by means that do
+not depend on trusting the AI system's output:
+\begin{itemize}
+  \item every Lean statement compiles in the Lean kernel and depends only on the standard axioms;
+  \item the exact laws were confirmed by two independent implementations (exhaustive enumeration
+        and the dynamic program) for all $n\le15$, and the critical values were computed twice
+        from the same data by separate scripts;
+  \item the sizes and errors of the approximations come from a single implementation; for
+        Zhang's test it was checked against the formulas of \citet{zhang2023sym}.
+\end{itemize}
+The correspondence between each Lean statement and its intended meaning is documented in the
+repository for independent review. The author takes full responsibility for the content.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+\section{Full table of exact critical values}\label{app:tables}
+{\small\setlength{\tabcolsep}{4pt}
+\input{tab_crit_full.tex}}
+
+\end{document}

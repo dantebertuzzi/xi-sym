@@ -1,0 +1,20 @@
+# Lean: build e link simbólico para o Mathlib local (ver CLAUDE.md)
+lean/.lake/
+
+# LaTeX: auxiliares (main.pdf fica versionado)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+paper/*.synctex.gz
+
+# Configuração local do Claude Code com caminhos da máquina
+.claude/settings.local.json
+
+# Fora da versão pública (ficam no disco do autor)
+paper/methods_results.md
+paper/introduction_discussion.md
+oeis/
